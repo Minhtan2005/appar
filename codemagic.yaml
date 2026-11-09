@@ -72,6 +72,10 @@ workflows:
           xcodebuild -version
           echo "Project schemes:"
           xcodebuild -list -project "$XCODE_PROJECT"
+          echo "Verifying AppIcon assets..."
+          test -f "testing-hand/Assets.xcassets/AppIcon.appiconset/icon-76@2x.png" || { echo "ERROR: Missing 152x152 iPad icon!"; exit 1; }
+          test -f "testing-hand/Assets.xcassets/AppIcon.appiconset/icon-1024.png" || { echo "ERROR: Missing 1024x1024 App Store icon!"; exit 1; }
+          echo "AppIcon assets verified."
 
       - name: "Configure provisioning profiles"
         script: |
