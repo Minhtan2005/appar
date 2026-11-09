@@ -55,12 +55,19 @@ workflows:
       vars:
         XCODE_PROJECT: "testing-hand.xcodeproj"
         XCODE_SCHEME: "testing-hand"
-        BUNDLE_ID: "com.learning.testing-hand"
+        BUNDLE_ID: "vn.minhtan.arhandinteraction"
+        APP_STORE_APPLE_ID: 6832412642
 
     scripts:
-      - name: "Validate Xcode project"
+      - name: "Inspect environment & project"
         script: |
-          echo "Checking project and shared schemes..."
+          echo "=== CI Release Build Environment ==="
+          echo "Commit: $(git rev-parse HEAD)"
+          echo "Bundle ID: $BUNDLE_ID"
+          echo "App Store Apple ID: $APP_STORE_APPLE_ID"
+          echo "Xcode Version:"
+          xcodebuild -version
+          echo "Project schemes:"
           xcodebuild -list -project "$XCODE_PROJECT"
 
       - name: "Initialize keychain"
