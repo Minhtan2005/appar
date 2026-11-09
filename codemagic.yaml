@@ -51,6 +51,9 @@ workflows:
       app_store_connect: COTULENH_APP_STORE_CONNECT
 
     environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: vn.minhtan.arhandinteraction
       xcode: latest
       vars:
         XCODE_PROJECT: "testing-hand.xcodeproj"
@@ -70,23 +73,9 @@ workflows:
           echo "Project schemes:"
           xcodebuild -list -project "$XCODE_PROJECT"
 
-      - name: "Initialize keychain"
-        script: |
-          keychain initialize
-
-      - name: "Fetch Apple signing files"
-        script: |
-          app-store-connect fetch-signing-files "$BUNDLE_ID" \
-            --type IOS_APP_STORE \
-            --create
-
-      - name: "Import signing certificates"
-        script: |
-          keychain add-certificates
-
       - name: "Configure provisioning profiles"
         script: |
-          xcode-project use-profiles
+          xcode-project use-profiles --project "$XCODE_PROJECT"
 
       - name: "Build signed IPA"
         script: |
