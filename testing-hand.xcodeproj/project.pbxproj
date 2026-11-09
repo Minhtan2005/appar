@@ -37,6 +37,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B10000012CC6D00100000001 /* HandGestureModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandGestureModels.swift; sourceTree = "<group>"; };
+		B10000022CC6D00100000002 /* HandTrackingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandTrackingManager.swift; sourceTree = "<group>"; };
+		B10000032CC6D00100000003 /* CharacterNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterNode.swift; sourceTree = "<group>"; };
+		B10000042CC6D00100000004 /* ARInteractionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARInteractionManager.swift; sourceTree = "<group>"; };
+		B10000052CC6D00100000005 /* HandLandmarkOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandLandmarkOverlayView.swift; sourceTree = "<group>"; };
+		B10000062CC6D00100000006 /* InstructionSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstructionSheetView.swift; sourceTree = "<group>"; };
 		90A698952CC6D46000C8D2C8 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		90A698972CC6D49500C8D2C8 /* ARViewContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARViewContainer.swift; sourceTree = "<group>"; };
 		90A698992CC6D4B900C8D2C8 /* SessionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionHandler.swift; sourceTree = "<group>"; };
@@ -91,6 +97,12 @@
 		EC9EDA2A2A386AD4004E77C0 /* testing-hand */ = {
 			isa = PBXGroup;
 			children = (
+				B10000012CC6D00100000001 /* HandGestureModels.swift */,
+				B10000022CC6D00100000002 /* HandTrackingManager.swift */,
+				B10000032CC6D00100000003 /* CharacterNode.swift */,
+				B10000042CC6D00100000004 /* ARInteractionManager.swift */,
+				B10000052CC6D00100000005 /* HandLandmarkOverlayView.swift */,
+				B10000062CC6D00100000006 /* InstructionSheetView.swift */,
 				90A6989B2CC6D4DC00C8D2C8 /* ARKitExtensions.swift */,
 				90A698992CC6D4B900C8D2C8 /* SessionHandler.swift */,
 				90A698972CC6D49500C8D2C8 /* ARViewContainer.swift */,
@@ -189,6 +201,12 @@
 				90A698962CC6D46400C8D2C8 /* ContentView.swift in Sources */,
 				90A6989D2CC6D51300C8D2C8 /* ARViewContainer.swift in Sources */,
 				EC673F592A471DDD00D22597 /* OperationManager.swift in Sources */,
+				A10000012CC6D00100000001 /* HandGestureModels.swift in Sources */,
+				A10000022CC6D00100000002 /* HandTrackingManager.swift in Sources */,
+				A10000032CC6D00100000003 /* CharacterNode.swift in Sources */,
+				A10000042CC6D00100000004 /* ARInteractionManager.swift in Sources */,
+				A10000052CC6D00100000005 /* HandLandmarkOverlayView.swift in Sources */,
+				A10000062CC6D00100000006 /* InstructionSheetView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

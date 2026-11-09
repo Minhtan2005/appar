@@ -12,13 +12,18 @@ workflows:
         XCODE_SCHEME: "testing-hand"
 
     scripts:
-      - name: "Validate Xcode project and schemes"
+      - name: "Inspect environment & project"
         script: |
-          echo "Checking Xcode project..."
+          echo "=== CI Build Environment ==="
+          echo "Commit: $(git rev-parse HEAD)"
+          echo "Xcode Version:"
+          xcodebuild -version
+          echo "Project schemes:"
           xcodebuild -list -project "$XCODE_PROJECT"
 
       - name: "Build iOS App - Unsigned"
         script: |
+          set -e
           echo "Building unsigned iOS application..."
 
           xcodebuild \

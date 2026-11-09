@@ -13,7 +13,7 @@ struct ContentView: View {
         ZStack {
             // 1. Lớp AR Camera View toàn màn hình
             ARViewContainer(manager: manager)
-                .edgesIgnoringSafeArea(.all)
+                .ignoresSafeArea()
 
             // 2. Lớp hiển thị Hand Landmarks (khung xương ngón tay & điểm pinch)
             if manager.showHandLandmarks {
@@ -21,7 +21,7 @@ struct ContentView: View {
                     hands: manager.detectedHands,
                     isDebugMode: manager.isDebugMode
                 )
-                .edgesIgnoringSafeArea(.all)
+                .ignoresSafeArea()
             }
 
             // 3. Giao diện HUD Overlay
