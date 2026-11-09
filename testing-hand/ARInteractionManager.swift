@@ -413,6 +413,18 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
         }
     }
 
+    // MARK: - Node Hierarchy Traversal Helper
+    private func isNodeDescendantOfCharacter(_ targetNode: SCNNode, character: CharacterNode) -> Bool {
+        var currentNode: SCNNode? = targetNode
+        while let node = currentNode {
+            if node == character {
+                return true
+            }
+            currentNode = node.parent
+        }
+        return false
+    }
+
     // MARK: - Handle Pinch: Grab, Elevate, Move & Rotate
     private func handlePinchGesture(at pinchPoint: CGPoint) {
         guard let arView = arView, let character = characterNode else { return }
@@ -422,8 +434,17 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
             let char2D = CGPoint(x: CGFloat(charScreenPoint.x), y: CGFloat(charScreenPoint.y))
             let distance = hypot(pinchPoint.x - char2D.x, pinchPoint.y - char2D.y)
 
-            let hitTestResults = arView.hitTest(pinchPoint, options: [SCNHitTestOption.searchMode: SCNHitTestSearchMode.all.rawValue])
-            let isHit3D = hitTestResults.contains { $0.node == character || $0.node.isDescendant(of: character) }
+            let hitTestResults: [SCNHitTestResult] = arView.hitTest(
+                pinchPoint,
+                options: [SCNHitTestOption.searchMode: NSNumber(value: SCNHitTestSearchMode.all.rawValue)]
+            )
+            var isHit3D = false
+            for hit in hitTestResults {
+                if isNodeDescendantOfCharacter(hit.node, character: character) {
+                    isHit3D = true
+                    break
+                }
+            }
 
             if isHit3D || distance < 90.0 {
                 isCharacterSelected = true
