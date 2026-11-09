@@ -126,6 +126,13 @@ struct HandLandmarks {
     var indexTip: CGPoint? {
         return indexPoints.last
     }
+    var thumbTip: CGPoint? {
+        return thumbPoints.last
+    }
+    var normalizedWrist: CGPoint?
+    var normalizedIndexTip: CGPoint?
+    var normalizedThumbTip: CGPoint?
+    
     var rawGesture: HandGesture = .none
     var confidence: Float = 0.0
 }

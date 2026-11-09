@@ -13,17 +13,21 @@ final class HandTrackingManager {
     private let processingQueue = DispatchQueue(label: "com.arhand.vision.processing", qos: .userInteractive)
     private var isProcessing = false
 
+    // Chế độ lật gương (Mirror Mode)
+    var isMirrorMode: Bool = false
+
     // Quản lý lịch sử và debounce cho tối đa 2 bàn tay
     private class HandHistoryState {
         var previousPinchCenter: CGPoint?
         var gestureHistory: [HandGesture] = []
         var currentStableGesture: HandGesture = .none
         var lastGestureChangeTime: TimeInterval = 0
+        var isPinchingActive: Bool = false
     }
 
     private var handStates: [HandHistoryState] = [HandHistoryState(), HandHistoryState()]
     private let historyCapacity = 5
-    private let gestureCooldown: TimeInterval = 0.32 // Giảm độ trễ chuyển cử chỉ
+    private let gestureCooldown: TimeInterval = 0.25 // Độ trễ chuyển cử chỉ mượt
 
     // Thống kê hiệu năng
     private(set) var lastInferenceLatencyMs: Int = 0
@@ -48,13 +52,13 @@ final class HandTrackingManager {
 
         let pixelWidth = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
         let pixelHeight = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
-        let dynamicCameraRatio = (pixelWidth > 0 && pixelHeight > 0) ? (pixelHeight / pixelWidth) : (3.0 / 4.0)
 
         processingQueue.async { [weak self] in
             guard let self = self else { return }
             defer { self.isProcessing = false }
 
             let startTime = CACurrentMediaTime()
+            // Camera sau iPhone ở chiều dọc (Portrait): buffer là landscape right, truyền .right để Vision xoay đúng chiều thẳng đứng
             let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .right, options: [:])
 
             do {
@@ -78,12 +82,12 @@ final class HandTrackingManager {
                     let landmarks = self.extractLandmarks(
                         from: observation,
                         viewportSize: viewportSize,
-                        displayTransform: displayTransform,
-                        fallbackAspectRatio: dynamicCameraRatio,
+                        pixelWidth: pixelWidth,
+                        pixelHeight: pixelHeight,
                         hState: hState
                     )
 
-                    let classifiedGesture = self.classifyGesture(observation: observation, landmarks: landmarks)
+                    let classifiedGesture = self.classifyGesture(observation: observation, landmarks: landmarks, hState: hState)
                     let stableGesture = self.filterGesture(classifiedGesture, hState: hState)
 
                     var hand = HandData()
@@ -124,6 +128,7 @@ final class HandTrackingManager {
             state.gestureHistory.removeAll()
             state.previousPinchCenter = nil
             state.currentStableGesture = .none
+            state.isPinchingActive = false
         }
     }
 
@@ -131,47 +136,58 @@ final class HandTrackingManager {
     private func extractLandmarks(
         from observation: VNHumanHandPoseObservation,
         viewportSize: CGSize,
-        displayTransform: CGAffineTransform?,
-        fallbackAspectRatio: CGFloat,
+        pixelWidth: CGFloat,
+        pixelHeight: CGFloat,
         hState: HandHistoryState
     ) -> HandLandmarks {
         var landmarks = HandLandmarks()
         landmarks.confidence = observation.confidence
 
-        func getPoint(_ joint: VNHumanHandPoseObservation.JointName) -> CGPoint? {
+        func getScreenPoint(_ joint: VNHumanHandPoseObservation.JointName) -> CGPoint? {
             guard let point = try? observation.recognizedPoint(joint), point.confidence > 0.3 else {
                 return nil
             }
             return convertVisionPointToScreen(
                 point.location,
                 viewportSize: viewportSize,
-                displayTransform: displayTransform,
-                fallbackAspectRatio: fallbackAspectRatio
+                pixelWidth: pixelWidth,
+                pixelHeight: pixelHeight
             )
         }
 
+        // Lưu normalized points cho Calibration Debug
+        if let wPoint = try? observation.recognizedPoint(.wrist), wPoint.confidence > 0.25 {
+            landmarks.normalizedWrist = wPoint.location
+        }
+        if let iPoint = try? observation.recognizedPoint(.indexTip), iPoint.confidence > 0.25 {
+            landmarks.normalizedIndexTip = iPoint.location
+        }
+        if let tPoint = try? observation.recognizedPoint(.thumbTip), tPoint.confidence > 0.25 {
+            landmarks.normalizedThumbTip = tPoint.location
+        }
+
         // Wrist
-        landmarks.wrist = getPoint(.wrist)
+        landmarks.wrist = getScreenPoint(.wrist)
 
         // Thumb
         let thumbJoints: [VNHumanHandPoseObservation.JointName] = [.thumbCMC, .thumbMP, .thumbIP, .thumbTip]
-        landmarks.thumbPoints = thumbJoints.compactMap { getPoint($0) }
+        landmarks.thumbPoints = thumbJoints.compactMap { getScreenPoint($0) }
 
         // Index
         let indexJoints: [VNHumanHandPoseObservation.JointName] = [.indexMCP, .indexPIP, .indexDIP, .indexTip]
-        landmarks.indexPoints = indexJoints.compactMap { getPoint($0) }
+        landmarks.indexPoints = indexJoints.compactMap { getScreenPoint($0) }
 
         // Middle
         let middleJoints: [VNHumanHandPoseObservation.JointName] = [.middleMCP, .middlePIP, .middleDIP, .middleTip]
-        landmarks.middlePoints = middleJoints.compactMap { getPoint($0) }
+        landmarks.middlePoints = middleJoints.compactMap { getScreenPoint($0) }
 
         // Ring
         let ringJoints: [VNHumanHandPoseObservation.JointName] = [.ringMCP, .ringPIP, .ringDIP, .ringTip]
-        landmarks.ringPoints = ringJoints.compactMap { getPoint($0) }
+        landmarks.ringPoints = ringJoints.compactMap { getScreenPoint($0) }
 
         // Little
         let littleJoints: [VNHumanHandPoseObservation.JointName] = [.littleMCP, .littlePIP, .littleDIP, .littleTip]
-        landmarks.littlePoints = littleJoints.compactMap { getPoint($0) }
+        landmarks.littlePoints = littleJoints.compactMap { getScreenPoint($0) }
 
         // Pinch Center (trung điểm ngón cái và ngón trỏ với bộ lọc EMA)
         if let thumbTip = landmarks.thumbPoints.last, let indexTip = landmarks.indexPoints.last {
@@ -193,54 +209,58 @@ final class HandTrackingManager {
         return landmarks
     }
 
-    /// Chuyển đổi tọa độ Vision sang tọa độ màn hình chuẩn Apple ARKit displayTransform
+    /// Chuyển đổi tọa độ Vision (chuẩn hóa 0-1, gốc tọa độ dưới-trái) sang tọa độ màn hình thực tế (Aspect Fill)
     private func convertVisionPointToScreen(
         _ normalizedPoint: CGPoint,
         viewportSize: CGSize,
-        displayTransform: CGAffineTransform?,
-        fallbackAspectRatio: CGFloat
+        pixelWidth: CGFloat,
+        pixelHeight: CGFloat
     ) -> CGPoint {
-        let flippedY = 1.0 - normalizedPoint.y
+        guard viewportSize.width > 0, viewportSize.height > 0 else { return .zero }
 
-        if let transform = displayTransform, !transform.isIdentity {
-            let inverted = transform.inverted()
-            let cameraNormalizedPoint = CGPoint(x: normalizedPoint.x, y: flippedY)
-            let viewportNormalizedPoint = cameraNormalizedPoint.applying(inverted)
-            
-            let screenX = viewportNormalizedPoint.x * viewportSize.width
-            let screenY = viewportNormalizedPoint.y * viewportSize.height
+        // Tỉ lệ khung hình camera ở chiều dọc Portrait (ví dụ 1440 / 1920 = 0.75)
+        let camAspect = (pixelWidth > 0 && pixelHeight > 0) ? (pixelHeight / pixelWidth) : (3.0 / 4.0)
+        let screenAspect = viewportSize.width / viewportSize.height
 
-            if !screenX.isNaN && !screenY.isNaN && screenX.isFinite && screenY.isFinite {
-                return CGPoint(x: screenX, y: screenY)
-            }
-        }
+        var renderWidth: CGFloat = 0
+        var renderHeight: CGFloat = 0
+        var offsetX: CGFloat = 0
+        var offsetY: CGFloat = 0
 
-        // Fallback aspect-fill
-        let screenAspectRatio: CGFloat = viewportSize.width / max(viewportSize.height, 1.0)
-
-        var scaleX: CGFloat = 1.0
-        var scaleY: CGFloat = 1.0
-        var offsetX: CGFloat = 0.0
-        var offsetY: CGFloat = 0.0
-
-        if screenAspectRatio < fallbackAspectRatio {
-            scaleY = viewportSize.height
-            scaleX = viewportSize.height * fallbackAspectRatio
-            offsetX = (viewportSize.width - scaleX) / 2.0
+        if screenAspect < camAspect {
+            // Màn hình iPhone (dài hơn tỉ lệ 3:4) -> Khớp theo chiều cao, cắt bớt 2 bên trái/phải đều nhau
+            renderHeight = viewportSize.height
+            renderWidth = viewportSize.height * camAspect
+            offsetX = (viewportSize.width - renderWidth) / 2.0
+            offsetY = 0.0
         } else {
-            scaleX = viewportSize.width
-            scaleY = viewportSize.width / fallbackAspectRatio
-            offsetY = (viewportSize.height - scaleY) / 2.0
+            // Màn hình iPad -> Khớp theo chiều rộng, cắt bớt trên/dưới
+            renderWidth = viewportSize.width
+            renderHeight = viewportSize.width / camAspect
+            offsetX = 0.0
+            offsetY = (viewportSize.height - renderHeight) / 2.0
         }
 
-        let screenX = normalizedPoint.x * scaleX + offsetX
-        let screenY = flippedY * scaleY + offsetY
+        // Vision có gốc tọa độ ở dưới-trái: lật Y để khớp với hệ tọa độ UIKit (gốc trên-trái)
+        let normX = normalizedPoint.x
+        let normY = 1.0 - normalizedPoint.y
 
-        return CGPoint(x: screenX, y: screenY)
+        let screenX = normX * renderWidth + offsetX
+        let screenY = normY * renderHeight + offsetY
+
+        if isMirrorMode {
+            return CGPoint(x: viewportSize.width - screenX, y: screenY)
+        } else {
+            return CGPoint(x: screenX, y: screenY)
+        }
     }
 
-    // MARK: - Gesture Classifier
-    private func classifyGesture(observation: VNHumanHandPoseObservation, landmarks: HandLandmarks) -> HandGesture {
+    // MARK: - Gesture Classifier kèm Hysteresis & Palm Scale Normalization
+    private func classifyGesture(
+        observation: VNHumanHandPoseObservation,
+        landmarks: HandLandmarks,
+        hState: HandHistoryState
+    ) -> HandGesture {
         guard let wrist = try? observation.recognizedPoint(.wrist), wrist.confidence > 0.2,
               let thumbTip = try? observation.recognizedPoint(.thumbTip),
               let indexTip = try? observation.recognizedPoint(.indexTip),
@@ -254,10 +274,32 @@ final class HandTrackingManager {
             return .none
         }
 
-        // 1. Pinch
-        let pinchDistance = hypot(thumbTip.location.x - indexTip.location.x, thumbTip.location.y - indexTip.location.y)
-        if pinchDistance < 0.082 {
-            return .pinch
+        // 1. Pinch Detection với Hysteresis & Chuẩn hóa theo kích thước bàn tay
+        if thumbTip.confidence > 0.25, indexTip.confidence > 0.25 {
+            let rawDistance = hypot(thumbTip.location.x - indexTip.location.x, thumbTip.location.y - indexTip.location.y)
+            let indexMCP = try? observation.recognizedPoint(.indexMCP)
+            let palmScale: CGFloat
+            if let mcp = indexMCP, mcp.confidence > 0.2 {
+                palmScale = max(hypot(mcp.location.x - wrist.location.x, mcp.location.y - wrist.location.y), 0.08)
+            } else {
+                palmScale = 0.2
+            }
+            let normalizedDistance = rawDistance / palmScale
+
+            if hState.isPinchingActive {
+                // Duy trì Pinch (ngưỡng nới lỏng để chống rung ngón tay)
+                if normalizedDistance < 0.46 || rawDistance < 0.095 {
+                    return .pinch
+                } else {
+                    hState.isPinchingActive = false
+                }
+            } else {
+                // Bắt đầu Pinch (ngưỡng chặt chẽ)
+                if normalizedDistance < 0.34 || rawDistance < 0.075 {
+                    hState.isPinchingActive = true
+                    return .pinch
+                }
+            }
         }
 
         func isFingerExtended(tip: VNRecognizedPoint, pip: VNRecognizedPoint) -> Bool {
@@ -287,7 +329,7 @@ final class HandTrackingManager {
         // 4. Open Palm: Cả 4 ngón dài đều duỗi thẳng, xòe rộng
         if isIndexExtended && isMiddleExtended && isRingExtended && isLittleExtended {
             let thumbDistance = hypot(thumbTip.location.x - wrist.location.x, thumbTip.location.y - wrist.location.y)
-            if thumbDistance > 0.18 {
+            if thumbDistance > 0.17 {
                 return .openPalm
             }
         }

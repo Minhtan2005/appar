@@ -31,15 +31,22 @@ struct ContentView: View {
                     .padding(.horizontal)
                     .padding(.top, 48)
 
-                // Performance Stats Pill (Hiện khi bật Debug)
+                // Performance & Calibration Stats Pill (Hiện khi bật Debug)
                 if manager.isDebugMode {
-                    HStack(spacing: 6) {
-                        Text("Độ trễ AI: \(manager.inferenceLatencyMs)ms")
-                        Text("•")
-                        Text("Tay: \(manager.detectedHands.count)")
-                        if manager.isOcclusionSupported {
+                    VStack(spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text("Độ trễ AI: \(manager.inferenceLatencyMs)ms")
                             Text("•")
-                            Text(manager.isOcclusionEnabled ? "Occlusion: Bật" : "Occlusion: Tắt")
+                            Text("Tay: \(manager.detectedHands.count)")
+                            Text("•")
+                            Text(manager.isMirrorMode ? "Mirror: BẬT" : "Mirror: TẮT")
+                            if manager.isOcclusionSupported {
+                                Text("•")
+                                Text(manager.isOcclusionEnabled ? "Occlusion: Bật" : "Occlusion: Tắt")
+                            }
+                        }
+                        if !manager.debugMetricsText.isEmpty {
+                            Text(manager.debugMetricsText)
                         }
                     }
                     .font(.system(size: 11, weight: .bold))
@@ -97,6 +104,22 @@ struct ContentView: View {
             .clipShape(Capsule())
 
             Spacer()
+
+            // Mirror Mode Button (Lật ảnh)
+            Button(action: {
+                manager.toggleMirrorMode()
+            }) {
+                HStack(spacing: 4) {
+                    Image(systemName: manager.isMirrorMode ? "arrow.left.and.right.righttriangle.left.righttriangle.right.fill" : "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                    Text("Lật ảnh")
+                }
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(manager.isMirrorMode ? .yellow : .white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(manager.isMirrorMode ? Color.yellow.opacity(0.3) : Color.black.opacity(0.6))
+                .clipShape(Capsule())
+            }
 
             // Interaction Mode Pill
             Button(action: {
@@ -259,7 +282,7 @@ struct ContentView: View {
                     VStack(spacing: 4) {
                         Image(systemName: "sparkles")
                             .font(.system(size: 18))
-                        Text(manager.isCharacterPlaced ? "Đặt lại vị trí" : "Triệu hồi")
+                        Text(manager.isTemporaryPlacement ? "Đặt xuống bàn" : (manager.isCharacterPlaced ? "Đặt lại vị trí" : "Triệu hồi"))
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundColor(.white)

@@ -16,6 +16,8 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
     @Published var isCharacterPlaced: Bool = false
     @Published var isCharacterSelected: Bool = false
     @Published var isDebugMode: Bool = false
+    @Published var isMirrorMode: Bool = UserDefaults.standard.bool(forKey: "ar_mirror_mode")
+    @Published var isTemporaryPlacement: Bool = false
     @Published var showHandLandmarks: Bool = true
     @Published var isOcclusionEnabled: Bool = true
     @Published var isOcclusionSupported: Bool = false
@@ -26,6 +28,7 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
     @Published var inferenceLatencyMs: Int = 0
     @Published var isScalingActive: Bool = false
     @Published var currentScalePercent: Int = 100
+    @Published var debugMetricsText: String = ""
 
     // MARK: - SceneKit & ARKit References
     weak var arView: ARSCNView?
@@ -46,6 +49,10 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
     private var lastSpawnTime: TimeInterval = 0
     private let spawnCooldown: TimeInterval = 1.8 // Chống kích hoạt lặp triệu hồi khi giữ bàn tay xòe
 
+    // 3D Ray-Plane Dragging
+    private var dragPlaneHeight: Float = 0
+    private var grabOffsetWorld: SCNVector3 = SCNVector3Zero
+
     // Two-Hand Scaling
     private var initialTwoHandDistance: CGFloat?
     private var initialCharacterScale: Float = 1.0
@@ -60,6 +67,7 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
     // MARK: - Initialization
     override init() {
         super.init()
+        handTracker.isMirrorMode = self.isMirrorMode
         setupHandTrackerCallbacks()
     }
 
@@ -74,6 +82,9 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
         view.autoenablesDefaultLighting = false
         view.automaticallyUpdatesLighting = true
         view.scene = SCNScene()
+
+        // Áp dụng Mirror Mode cho presentation nếu đang bật
+        view.transform = isMirrorMode ? CGAffineTransform(scaleX: -1, y: 1) : .identity
 
         setupEnvironmentLighting(in: view)
         startARSession()
@@ -109,6 +120,17 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
             self.trackingStatus = .initializing
             self.detectedPlanesCount = 0
         }
+    }
+
+    func toggleMirrorMode() {
+        isMirrorMode.toggle()
+        UserDefaults.standard.set(isMirrorMode, forKey: "ar_mirror_mode")
+        handTracker.isMirrorMode = isMirrorMode
+
+        // Lật ngang hiển thị ARSCNView trực tiếp
+        arView?.transform = isMirrorMode ? CGAffineTransform(scaleX: -1, y: 1) : .identity
+
+        showNotification(isMirrorMode ? "Đã bật chế độ Lật ảnh (Mirror)" : "Đã tắt chế độ Lật ảnh (Normal)")
     }
 
     func toggleOcclusionSetting() {
@@ -180,12 +202,35 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
 
     // MARK: - ARSessionDelegate
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        let displayTransform = frame.displayTransform(for: .portrait, viewportSize: cachedViewportSize)
         handTracker.processFrame(
             pixelBuffer: frame.capturedImage,
-            viewportSize: cachedViewportSize,
-            displayTransform: displayTransform
+            viewportSize: cachedViewportSize
         )
+
+        // Cập nhật chỉ số hiệu năng và khoảng cách robot trong Debug Mode
+        if isDebugMode {
+            updateDebugMetrics(frame: frame)
+        }
+    }
+
+    private func updateDebugMetrics(frame: ARFrame) {
+        var metrics = "Planes: \(detectedPlanesCount)"
+        if let char = characterNode {
+            let camPos = SCNVector3(frame.camera.transform.columns.3.x, frame.camera.transform.columns.3.y, frame.camera.transform.columns.3.z)
+            let dx = char.position.x - camPos.x
+            let dy = char.position.y - camPos.y
+            let dz = char.position.z - camPos.z
+            let dist = sqrt(dx*dx + dy*dy + dz*dz)
+            metrics += " | Robot dist: \(String(format: "%.2f", dist))m"
+            if isTemporaryPlacement {
+                metrics += " (Tạm thời)"
+            }
+        } else {
+            metrics += " | Robot: Chưa đặt"
+        }
+        DispatchQueue.main.async {
+            self.debugMetricsText = metrics
+        }
     }
 
     func session(_ session: ARSession, cameraDidChangeTrackingState camera: ARCamera) {
@@ -229,7 +274,9 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
         if anchor is ARPlaneAnchor {
             DispatchQueue.main.async {
                 self.detectedPlanesCount += 1
-                if !self.isCharacterPlaced {
+                if self.isTemporaryPlacement {
+                    self.showNotification("💡 Đã tìm thấy mặt bàn! Bấm 'Triệu hồi' để đặt robot xuống bàn.")
+                } else if !self.isCharacterPlaced {
                     self.showNotification("Đã tìm thấy mặt bàn! Hãy xòe tay để triệu hồi robot.")
                 }
             }
@@ -269,7 +316,8 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
 
         // 2. Head Tracking (Robot nhìn theo bàn tay thật)
         if let character = characterNode, let wristPt = wrist, let arView = arView {
-            if let raycastQuery = arView.raycastQuery(from: wristPt, allowing: .estimatedPlane, alignment: .horizontal),
+            let internalWrist = isMirrorMode ? CGPoint(x: cachedViewportSize.width - wristPt.x, y: wristPt.y) : wristPt
+            if let raycastQuery = arView.raycastQuery(from: internalWrist, allowing: .estimatedPlane, alignment: .horizontal),
                let result = arView.session.raycast(raycastQuery).first {
                 let trans = result.worldTransform.columns.3
                 character.lookAtHand(worldPoint: SCNVector3(trans.x, trans.y + 0.1, trans.z))
@@ -280,7 +328,8 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
         if let character = characterNode, let indexPt = indexTip, let arView = arView {
             let headWorldPos = SCNVector3(character.position.x, character.position.y + 0.12 * character.scale.y, character.position.z)
             let headScreen = arView.projectPoint(headWorldPos)
-            let headScreen2D = CGPoint(x: CGFloat(headScreen.x), y: CGFloat(headScreen.y))
+            let headVisualX = isMirrorMode ? (cachedViewportSize.width - CGFloat(headScreen.x)) : CGFloat(headScreen.x)
+            let headScreen2D = CGPoint(x: headVisualX, y: CGFloat(headScreen.y))
             let distToHead = hypot(indexPt.x - headScreen2D.x, indexPt.y - headScreen2D.y)
 
             if distToHead < 65.0 {
@@ -291,10 +340,11 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
         // 4. Hover Feedback
         if let character = characterNode, let pinch = pinchCenter, !isCharacterSelected, let arView = arView {
             let charScreen = arView.projectPoint(character.position)
-            let char2D = CGPoint(x: CGFloat(charScreen.x), y: CGFloat(charScreen.y))
+            let charVisualX = isMirrorMode ? (cachedViewportSize.width - CGFloat(charScreen.x)) : CGFloat(charScreen.x)
+            let char2D = CGPoint(x: charVisualX, y: CGFloat(charScreen.y))
             let dist = hypot(pinch.x - char2D.x, pinch.y - char2D.y)
 
-            if dist < 80.0 {
+            if dist < 85.0 {
                 if !isHovered {
                     isHovered = true
                     character.setHighlighted(true, isHoverOnly: true)
@@ -367,49 +417,87 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
         self.currentScalePercent = Int(targetScale * 100)
     }
 
-    // MARK: - Spawn / Reposition Character kèm Particle
+    // MARK: - Spawn / Reposition Character (Hỗ trợ Mặt phẳng thật + Fallback trước Camera)
     func spawnOrMoveCharacter(at screenPoint: CGPoint) {
         guard let arView = arView else { return }
 
-        if let raycastQuery = arView.raycastQuery(from: screenPoint, allowing: .estimatedPlane, alignment: .horizontal),
+        let internalPoint = isMirrorMode ? CGPoint(x: cachedViewportSize.width - screenPoint.x, y: screenPoint.y) : screenPoint
+
+        var targetPosition: SCNVector3?
+        var worldTransform: simd_float4x4?
+        var isTemporary = false
+
+        // 1. Ưu tiên cao nhất: Raycast mặt phẳng ngang thực tế (Horizontal Plane)
+        if let raycastQuery = arView.raycastQuery(from: internalPoint, allowing: .estimatedPlane, alignment: .horizontal),
            let hitResult = arView.session.raycast(raycastQuery).first {
-            let worldTransform = hitResult.worldTransform
-            let newPosition = SCNVector3(
-                worldTransform.columns.3.x,
-                worldTransform.columns.3.y,
-                worldTransform.columns.3.z
-            )
+            worldTransform = hitResult.worldTransform
+            let col = hitResult.worldTransform.columns.3
+            targetPosition = SCNVector3(col.x, col.y, col.z)
+            isTemporary = false
+        }
+        // 2. Ưu tiên hai: Bất kỳ mặt phẳng nào được nhận diện
+        else if let raycastAny = arView.raycastQuery(from: internalPoint, allowing: .estimatedPlane, alignment: .any),
+                let hitAny = arView.session.raycast(raycastAny).first {
+            worldTransform = hitAny.worldTransform
+            let col = hitAny.worldTransform.columns.3
+            targetPosition = SCNVector3(col.x, col.y, col.z)
+            isTemporary = false
+        }
+        // 3. Fallback an toàn: Nếu chưa tìm thấy mặt phẳng, đặt tạm robot ngay trước camera 0.65m
+        else if let currentFrame = arView.session.currentFrame {
+            let cameraTransform = currentFrame.camera.transform
+            var forwardTranslation = matrix_identity_float4x4
+            // Camera space: -Z là hướng nhìn thẳng, hơi chúc xuống -0.10m
+            forwardTranslation.columns.3 = simd_float4(0, -0.10, -0.65, 1.0)
+            let compTransform = matrix_multiply(cameraTransform, forwardTranslation)
+            worldTransform = compTransform
+            let col = compTransform.columns.3
+            targetPosition = SCNVector3(col.x, col.y, col.z)
+            isTemporary = true
+        }
 
-            if let oldAnchor = characterAnchor {
-                arView.session.remove(anchor: oldAnchor)
-            }
-            let newAnchor = ARAnchor(name: "CharacterAnchor", transform: worldTransform)
-            arView.session.add(anchor: newAnchor)
-            self.characterAnchor = newAnchor
+        guard let newPosition = targetPosition, let finalTransform = worldTransform else {
+            showNotification("⚠️ Chưa sẵn sàng camera. Hãy di chuyển điện thoại nhẹ nhàng.")
+            return
+        }
 
-            if let existingChar = characterNode {
-                SCNTransaction.begin()
-                SCNTransaction.animationDuration = 0.4
-                existingChar.position = newPosition
-                SCNTransaction.commit()
+        // Cập nhật ARAnchor
+        if let oldAnchor = characterAnchor {
+            arView.session.remove(anchor: oldAnchor)
+        }
+        let newAnchor = ARAnchor(name: "CharacterAnchor", transform: finalTransform)
+        arView.session.add(anchor: newAnchor)
+        self.characterAnchor = newAnchor
 
-                existingChar.setHeld(false)
-                existingChar.triggerSummonEffect()
-                existingChar.playAnimation(.wave)
-            } else {
-                let character = CharacterNode()
-                character.position = newPosition
-                arView.scene.rootNode.addChildNode(character)
-                self.characterNode = character
+        // Tạo hoặc dời CharacterNode
+        if let existingChar = characterNode {
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 0.35
+            existingChar.position = newPosition
+            SCNTransaction.commit()
 
-                character.triggerSummonEffect()
-                character.playAnimation(.wave)
-                showNotification("Robot đã xuất hiện! Hãy chụm ngón để điều khiển.")
-            }
+            existingChar.setHeld(false)
+            existingChar.triggerSummonEffect()
+            existingChar.playAnimation(.wave)
+        } else {
+            let character = CharacterNode()
+            character.position = newPosition
+            arView.scene.rootNode.addChildNode(character)
+            self.characterNode = character
 
-            DispatchQueue.main.async {
-                self.isCharacterPlaced = true
-            }
+            character.triggerSummonEffect()
+            character.playAnimation(.wave)
+        }
+
+        self.isTemporaryPlacement = isTemporary
+        DispatchQueue.main.async {
+            self.isCharacterPlaced = true
+        }
+
+        if isTemporary {
+            showNotification("📍 Đặt tạm trước camera 0.65m (Đang tìm mặt bàn...)")
+        } else {
+            showNotification("Robot đã xuất hiện trên mặt bàn! Hãy chụm ngón để điều khiển.")
         }
     }
 
@@ -425,17 +513,40 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
         return false
     }
 
+    // MARK: - 3D Ray-Plane Intersections for Robust Dragging
+    private func intersectRayWithHorizontalPlane(screenPoint: CGPoint, planeY: Float) -> SCNVector3? {
+        guard let arView = arView else { return nil }
+        let near = arView.unprojectPoint(SCNVector3(Float(screenPoint.x), Float(screenPoint.y), 0.0))
+        let far = arView.unprojectPoint(SCNVector3(Float(screenPoint.x), Float(screenPoint.y), 1.0))
+
+        let dy = far.y - near.y
+        guard abs(dy) > 0.0001 else { return nil }
+
+        let t = (planeY - near.y) / dy
+        guard t > 0 else { return nil }
+
+        return SCNVector3(
+            near.x + t * (far.x - near.x),
+            planeY,
+            near.z + t * (far.z - near.z)
+        )
+    }
+
     // MARK: - Handle Pinch: Grab, Elevate, Move & Rotate
     private func handlePinchGesture(at pinchPoint: CGPoint) {
         guard let arView = arView, let character = characterNode else { return }
 
+        let internalPinchPoint = isMirrorMode ? CGPoint(x: cachedViewportSize.width - pinchPoint.x, y: pinchPoint.y) : pinchPoint
+
         if !isCharacterSelected {
-            let charScreenPoint = arView.projectPoint(character.position)
-            let char2D = CGPoint(x: CGFloat(charScreenPoint.x), y: CGFloat(charScreenPoint.y))
-            let distance = hypot(pinchPoint.x - char2D.x, pinchPoint.y - char2D.y)
+            // Tọa độ 2D của robot trên màn hình (đã tính theo Mirror Mode)
+            let charScreen = arView.projectPoint(character.position)
+            let charVisualX = isMirrorMode ? (cachedViewportSize.width - CGFloat(charScreen.x)) : CGFloat(charScreen.x)
+            let charVisual2D = CGPoint(x: charVisualX, y: CGFloat(charScreen.y))
+            let distance = hypot(pinchPoint.x - charVisual2D.x, pinchPoint.y - charVisual2D.y)
 
             let hitTestResults: [SCNHitTestResult] = arView.hitTest(
-                pinchPoint,
+                internalPinchPoint,
                 options: [SCNHitTestOption.searchMode: NSNumber(value: SCNHitTestSearchMode.all.rawValue)]
             )
             var isHit3D = false
@@ -446,13 +557,23 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
                 }
             }
 
-            if isHit3D || distance < 90.0 {
+            // Ngưỡng bắt đầu cầm: trúng 3D hoặc cách tâm robot < 110pt trên màn hình
+            if isHit3D || distance < 110.0 {
                 isCharacterSelected = true
                 isDraggingCharacter = true
                 character.setHeld(true) // Nhấc bổng robot lên 12cm trong AR
                 character.setHighlighted(true, isHoverOnly: false)
                 lastPinchPoint = pinchPoint
                 targetAngleY = character.eulerAngles.y
+
+                // Thiết lập mặt phẳng kéo 3D và grab offset
+                dragPlaneHeight = character.position.y
+                if let planeHit = intersectRayWithHorizontalPlane(screenPoint: internalPinchPoint, planeY: dragPlaneHeight) {
+                    grabOffsetWorld = SCNVector3(character.position.x - planeHit.x, 0, character.position.z - planeHit.z)
+                } else {
+                    grabOffsetWorld = SCNVector3Zero
+                }
+
                 showNotification("Đã cầm robot! Giữ chụm để \(interactionMode.rawValue).")
             }
             return
@@ -464,26 +585,35 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
         }
 
         if interactionMode == .move {
-            if let raycastQuery = arView.raycastQuery(from: pinchPoint, allowing: .estimatedPlane, alignment: .horizontal),
-               let result = arView.session.raycast(raycastQuery).first {
-                let targetPos = SCNVector3(
-                    result.worldTransform.columns.3.x,
-                    result.worldTransform.columns.3.y,
-                    result.worldTransform.columns.3.z
-                )
+            var targetWorldPos: SCNVector3?
 
+            // 1. Thử raycast mặt phẳng thực tế
+            if let raycastQuery = arView.raycastQuery(from: internalPinchPoint, allowing: .estimatedPlane, alignment: .horizontal),
+               let result = arView.session.raycast(raycastQuery).first {
+                let trans = result.worldTransform.columns.3
+                targetWorldPos = SCNVector3(trans.x + grabOffsetWorld.x, trans.y, trans.z + grabOffsetWorld.z)
+            }
+            // 2. Fallback: Ray-Plane intersection trên mặt phẳng kéo cố định (không bị gián đoạn hay mất kết nối)
+            else if let planeHit = intersectRayWithHorizontalPlane(screenPoint: internalPinchPoint, planeY: dragPlaneHeight) {
+                targetWorldPos = SCNVector3(planeHit.x + grabOffsetWorld.x, planeHit.y, planeHit.z + grabOffsetWorld.z)
+            }
+
+            if let targetPos = targetWorldPos {
                 let dx = targetPos.x - character.position.x
                 let dz = targetPos.z - character.position.z
-                if hypot(dx, dz) > 0.005 {
+
+                if hypot(dx, dz) > 0.003 {
                     let angle = atan2(dx, dz)
                     character.eulerAngles.y = angle
                     character.playAnimation(.walk)
                 }
 
+                // Cập nhật vị trí mượt mà (lerp)
+                let lerpFactor: Float = 0.35
                 character.position = SCNVector3(
-                    character.position.x + (targetPos.x - character.position.x) * 0.4,
+                    character.position.x + (targetPos.x - character.position.x) * lerpFactor,
                     targetPos.y,
-                    character.position.z + (targetPos.z - character.position.z) * 0.4
+                    character.position.z + (targetPos.z - character.position.z) * lerpFactor
                 )
             }
         } else if interactionMode == .rotate {
@@ -520,6 +650,7 @@ final class ARInteractionManager: NSObject, ObservableObject, ARSessionDelegate,
         isScalingActive = false
         characterNode?.setHighlighted(false)
         lastPinchPoint = nil
+        grabOffsetWorld = SCNVector3Zero
     }
 
     // MARK: - User Action Triggers

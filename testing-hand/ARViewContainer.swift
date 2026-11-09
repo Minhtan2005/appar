@@ -21,5 +21,9 @@ struct ARViewContainer: UIViewRepresentable {
         if uiView.bounds.size.width > 0 && uiView.bounds.size.height > 0 {
             manager.updateViewportSize(uiView.bounds.size)
         }
+        let targetTransform: CGAffineTransform = manager.isMirrorMode ? CGAffineTransform(scaleX: -1, y: 1) : .identity
+        if uiView.transform != targetTransform {
+            uiView.transform = targetTransform
+        }
     }
 }

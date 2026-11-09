@@ -82,6 +82,14 @@ struct InstructionSheetView: View {
                         desc: "Nắm chặt bàn tay để hủy chọn hoặc dừng ngay thao tác kéo/xoay đang diễn ra."
                     )
 
+                    GestureGuideRow(
+                        icon: "arrow.left.and.right.righttriangle.left.righttriangle.right.fill",
+                        color: .yellow,
+                        title: "7. Chế độ Lật ảnh (Mirror Mode)",
+                        subtitle: "Nhìn như gương trực quan",
+                        desc: "Bấm nút 'Lật ảnh' trên thanh trạng thái để lật ngang toàn bộ hình ảnh camera và bàn tay trái/phải như khi soi gương, giúp bạn cử động tự nhiên hơn."
+                    )
+
                     Divider()
 
                     // Mẹo sử dụng

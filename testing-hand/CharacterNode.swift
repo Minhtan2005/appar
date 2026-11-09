@@ -245,18 +245,7 @@ final class CharacterNode: SCNNode {
     }
 
     private func setupShadowCatcher() {
-        let planeGeo = SCNPlane(width: 0.8, height: 0.8)
-        let shadowMat = SCNMaterial()
-        shadowMat.lightingModel = .physicallyBased
-        shadowMat.colorBufferWriteMask = []
-        shadowMat.writesToDepthBuffer = true
-        planeGeo.materials = [shadowMat]
-
-        shadowCatcherNode = SCNNode(geometry: planeGeo)
-        shadowCatcherNode.position = SCNVector3(0, 0.0005, 0)
-        shadowCatcherNode.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
-        shadowCatcherNode.castsShadow = false
-        addChildNode(shadowCatcherNode)
+        // Tắt plane ghi depth rỗng để tránh che khuất robot khi đặt tự do hoặc từ góc nhìn camera
     }
 
     // MARK: - Pinch Grab Elevation & Landing Physics
@@ -358,8 +347,18 @@ final class CharacterNode: SCNNode {
         runAction(blinkSequence)
     }
 
-    // MARK: - Summon Particle Burst
+    // MARK: - Summon Particle Burst & Visibility Guarantee
     func triggerSummonEffect() {
+        self.isHidden = false
+        self.opacity = 1.0
+        self.elevationNode.scale = SCNVector3(1.0, 1.0, 1.0)
+        
+        let popAction = SCNAction.sequence([
+            SCNAction.scale(to: 0.7, duration: 0.05),
+            SCNAction.scale(to: 1.0, duration: 0.25)
+        ])
+        elevationNode.runAction(popAction)
+
         let particles = SCNParticleSystem()
         particles.loops = false
         particles.birthRate = 200
