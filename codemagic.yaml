@@ -1,21 +1,26 @@
+
 workflows:
   ios-compile-test:
     name: "iOS Unsigned Compile & Build Test"
     max_build_duration: 30
     instance_type: mac_mini_m1
+
     environment:
       xcode: latest
       vars:
         XCODE_PROJECT: "testing-hand.xcodeproj"
         XCODE_SCHEME: "testing-hand"
+
     scripts:
-      - name: "Validate project structure and schemes"
+      - name: "Validate Xcode project and schemes"
         script: |
-          echo "Checking Xcode project and shared schemes..."
+          echo "Checking Xcode project..."
           xcodebuild -list -project "$XCODE_PROJECT"
-      - name: "Build iOS App (Unsigned Compile Check)"
+
+      - name: "Build iOS App - Unsigned"
         script: |
-          echo "Compiling scheme $XCODE_SCHEME for iOS device (unsigned)..."
+          echo "Building unsigned iOS application..."
+
           xcodebuild \
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
@@ -27,40 +32,64 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             clean build
+
     artifacts:
       - build/Build/Products/Release-iphoneos/*.app
+      - /tmp/xcodebuild_logs/*.log
 
   ios-release-testflight:
     name: "iOS Signed Release & TestFlight"
     max_build_duration: 60
     instance_type: mac_mini_m1
+
+    integrations:
+      app_store_connect: COTULENH_APP_STORE_CONNECT
+
     environment:
       xcode: latest
-      groups:
-        # Cấu hình trên Codemagic UI: app_store_credentials
-        # Gồm: APP_STORE_CONNECT_KEY_IDENTIFIER, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_PRIVATE_KEY, CERTIFICATE_PRIVATE_KEY
-        - app_store_credentials
       vars:
         XCODE_PROJECT: "testing-hand.xcodeproj"
         XCODE_SCHEME: "testing-hand"
         BUNDLE_ID: "com.learning.testing-hand"
+
     scripts:
-      - name: "Set up code signing settings on Codemagic"
+      - name: "Validate Xcode project"
+        script: |
+          echo "Checking project and shared schemes..."
+          xcodebuild -list -project "$XCODE_PROJECT"
+
+      - name: "Initialize keychain"
         script: |
           keychain initialize
+
+      - name: "Fetch Apple signing files"
+        script: |
           app-store-connect fetch-signing-files "$BUNDLE_ID" \
             --type IOS_APP_STORE \
             --create
-          keychain add-certificates
-          xcode-project use-profiles
-      - name: "Build & Package IPA for App Store / TestFlight"
+
+      - name: "Import signing certificates"
         script: |
+          keychain add-certificates
+
+      - name: "Configure provisioning profiles"
+        script: |
+          xcode-project use-profiles
+
+      - name: "Build signed IPA"
+        script: |
+          echo "Building signed iOS IPA..."
+
           xcode-project build-ipa \
             --project "$XCODE_PROJECT" \
-            --scheme "$XCODE_SCHEME" \
-            --archive-flags="-destination 'generic/platform=iOS'"
+            --scheme "$XCODE_SCHEME"
+
     artifacts:
       - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.app
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+
     publishing:
       app_store_connect:
         auth: integration
