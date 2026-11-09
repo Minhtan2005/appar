@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AR Hand Interaction - Desktop Web Preview</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="app-container">
+    <!-- 1. Video Camera thật nền -->
+    <video id="camera-video" autoplay playsinline muted></video>
+
+    <!-- 2. Three.js 3D WebGL Canvas -->
+    <div id="three-canvas-container"></div>
+
+    <!-- 3. Canvas Hand Occlusion (Bàn tay thật che khuất nhân vật 3D) -->
+    <canvas id="occlusion-canvas"></canvas>
+
+    <!-- 4. Canvas vẽ Hand Skeleton Debug -->
+    <canvas id="debug-canvas"></canvas>
+
+    <!-- 5. Lớp UI HUD tương đương ContentView.swift -->
+    <div id="hud-overlay">
+      <!-- Top Status Bar -->
+      <div class="top-bar">
+        <div class="top-bar-left interactive">
+          <div class="status-pill">
+            <span class="status-dot" id="status-dot"></span>
+            <span id="status-text">Đang kết nối camera...</span>
+          </div>
+
+          <!-- Lựa chọn camera nếu có nhiều webcam -->
+          <select id="camera-select" class="camera-select" title="Chọn Camera"></select>
+        </div>
+
+        <div class="top-bar-right interactive">
+          <!-- Nút chuyển đổi Mode (Di chuyển / Xoay) -->
+          <button id="btn-mode-badge" class="mode-badge">
+            <span id="mode-icon">↔</span>
+            <span id="mode-text">Di chuyển</span>
+          </button>
+
+          <!-- Nút lật camera (Mirror Flip) -->
+          <button id="btn-flip" class="circle-btn" title="Lật gương camera">
+            🔄
+          </button>
+
+          <!-- Nút Debug Mode -->
+          <button id="btn-debug" class="circle-btn" title="Chế độ Debug">
+            🐞
+          </button>
+
+          <!-- Nút Hướng dẫn (?) -->
+          <button id="btn-help" class="circle-btn" title="Hướng dẫn sử dụng">
+            ?
+          </button>
+        </div>
+      </div>
+
+      <!-- Performance Stats Pill (Hiện khi bật Debug) -->
+      <div id="perf-stats" class="perf-stats" style="display: none;">
+        <span id="fps-counter">FPS: 60</span> • <span id="latency-counter">Inference: 12ms</span> • <span id="hands-counter">Tay: 1</span>
+      </div>
+
+      <!-- Toast Banner -->
+      <div id="toast-banner" class="toast-banner" style="display: none;"></div>
+
+      <!-- Bottom Control Area -->
+      <div class="bottom-area">
+        <!-- Gesture Status Card -->
+        <div class="gesture-card interactive">
+          <div class="gesture-icon-wrap" id="gesture-icon">👋</div>
+          <div class="gesture-info">
+            <div class="gesture-title-row">
+              <span class="gesture-title" id="gesture-title">Không có</span>
+              <span class="selected-badge" id="selected-badge" style="display: none;">• Đang cầm robot</span>
+            </div>
+            <div class="gesture-desc" id="gesture-desc">Đưa bàn tay trước camera máy tính</div>
+          </div>
+        </div>
+
+        <!-- Control Dock -->
+        <div class="control-dock interactive">
+          <!-- Debug Controls Row (Chỉ hiện khi bật Debug) -->
+          <div class="debug-row" id="debug-row" style="display: none;">
+            <label class="toggle-label">
+              <input type="checkbox" id="toggle-skeleton" checked />
+              <span>Khung xương tay</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="toggle-occlusion" checked />
+              <span>Hand Occlusion (Che tay thật)</span>
+            </label>
+            <button id="btn-spawn-cube" class="btn-legacy">Khối đỏ (Legacy)</button>
+          </div>
+
+          <!-- Main Actions Row -->
+          <div class="action-row">
+            <!-- Nút Triệu hồi / Reset -->
+            <button id="btn-summon" class="action-btn primary">
+              <span class="btn-icon">✨</span>
+              <span class="btn-label" id="btn-summon-label">Triệu hồi</span>
+            </button>
+
+            <!-- Dropdown Menu Thử Hoạt Ảnh -->
+            <div class="dropdown-container">
+              <button id="btn-anim-menu" class="action-btn">
+                <span class="btn-icon">🏃</span>
+                <span class="btn-label">Hoạt ảnh</span>
+              </button>
+              <div class="dropdown-menu" id="anim-menu">
+                <button class="dropdown-item" data-anim="idle">🧘 Nghỉ (Idle)</button>
+                <button class="dropdown-item" data-anim="walk">🚶 Bước đi (Walk)</button>
+                <button class="dropdown-item" data-anim="jump">🦘 Nhảy (Jump)</button>
+                <button class="dropdown-item" data-anim="wave">👋 Vẫy chào (Wave)</button>
+              </div>
+            </div>
+
+            <!-- Nút Đổi Chế Độ -->
+            <button id="btn-toggle-mode" class="action-btn success">
+              <span class="btn-icon" id="btn-mode-icon">↔</span>
+              <span class="btn-label" id="btn-mode-label">Di chuyển</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Hướng dẫn (Instruction Sheet) -->
+    <div id="help-modal" class="modal-overlay">
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <div class="modal-title">Hướng dẫn tương tác nâng cao</div>
+          <button id="btn-close-help" class="btn-close">Đã hiểu</button>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-icon">👌</div>
+          <div class="guide-text">
+            <h4>1. Pinch Grab (Cầm & Nhấc bổng robot)</h4>
+            <div class="subtitle">Chụm ngón tay chọn & nhấc lên</div>
+            <p>Chụm ngón cái và trỏ lại gần robot. Khi được chọn, robot được nhấc bổng lên nhẹ (co chân đung đưa). Kéo tay để robot bước đi theo bạn. Khi thả tay, robot sẽ hạ cánh êm ái xuống mặt bàn.</p>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-icon">👀</div>
+          <div class="guide-text">
+            <h4>2. Robot nhìn theo bàn tay & Phản ứng chạm</h4>
+            <div class="subtitle">Tương tác trực tiếp sống động</div>
+            <p>Đầu robot tự động quay theo bàn tay bạn. Nếu bạn đưa đầu ngón trỏ lại sát đầu robot, robot sẽ ngả người ra sau ngạc nhiên và chớp mắt thích thú!</p>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-icon">👐</div>
+          <div class="guide-text">
+            <h4>3. Two-Hand Scaling (Phóng to / Thu nhỏ)</h4>
+            <div class="subtitle">Dùng 2 bàn tay thay đổi kích thước</div>
+            <p>Đưa cả 2 bàn tay ra trước camera. Kéo 2 tay ra xa nhau để phóng to chú robot, hoặc thu 2 tay lại gần để thu nhỏ chú robot.</p>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-icon">🖐️</div>
+          <div class="guide-text">
+            <h4>4. Hand Occlusion (Bàn tay thật che robot)</h4>
+            <div class="subtitle">Hiệu ứng chiều sâu thực tế</div>
+            <p>Khi đưa bàn tay ra phía trước robot, bàn tay thật từ camera sẽ che khuất tự nhiên phần thân robot ở phía sau.</p>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-icon">✌️</div>
+          <div class="guide-text">
+            <h4>5. Victory (Đổi sang Xoay 360°) & Closed Fist (Dừng)</h4>
+            <div class="subtitle">Cử chỉ điều khiển nhanh</div>
+            <p>Giơ 2 ngón tay chữ V để chuyển sang chế độ Xoay (rê tay ngang để xoay robot 360°). Nắm chặt bàn tay để hủy thao tác ngay lập tức.</p>
+          </div>
+        </div>
+
+        <div class="tip-box">
+          💡 <strong>Mẹo:</strong> Bật chế độ Debug (con bọ 🐞) ở góc trên để theo dõi FPS, độ trễ AI MediaPipe tính bằng mili-giây, và bật/tắt khung xương tay.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

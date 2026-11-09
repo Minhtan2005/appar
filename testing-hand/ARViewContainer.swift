@@ -1,24 +1,25 @@
+//
+//  ARViewContainer.swift
+//  AR Hand Interaction
+//
+
 import SwiftUI
-import RealityKit
 import ARKit
+import SceneKit
 
 struct ARViewContainer: UIViewRepresentable {
-    @ObservedObject var sessionHandler: SessionHandler
+    @ObservedObject var manager: ARInteractionManager
 
     func makeUIView(context: Context) -> ARSCNView {
         let arView = ARSCNView(frame: .zero)
-        let config = ARWorldTrackingConfiguration()
-        arView.session.run(config)
-
-        guard ARConfiguration.isSupported else { return arView }
-
-        arView.session.delegate = sessionHandler
-
-        sessionHandler.createCircleForThumb(view: arView)
-        sessionHandler.arView = arView
-
+        arView.rendersContinuously = true
+        manager.configureARView(arView)
         return arView
     }
 
-    func updateUIView(_ uiView: ARSCNView, context: Context) {}
+    func updateUIView(_ uiView: ARSCNView, context: Context) {
+        if uiView.bounds.size.width > 0 && uiView.bounds.size.height > 0 {
+            manager.updateViewportSize(uiView.bounds.size)
+        }
+    }
 }

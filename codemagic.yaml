@@ -1,0 +1,68 @@
+workflows:
+  ios-compile-test:
+    name: "iOS Unsigned Compile & Build Test"
+    max_build_duration: 30
+    instance_type: mac_mini_m1
+    environment:
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "testing-hand.xcodeproj"
+        XCODE_SCHEME: "testing-hand"
+    scripts:
+      - name: "Validate project structure and schemes"
+        script: |
+          echo "Checking Xcode project and shared schemes..."
+          xcodebuild -list -project "$XCODE_PROJECT"
+      - name: "Build iOS App (Unsigned Compile Check)"
+        script: |
+          echo "Compiling scheme $XCODE_SCHEME for iOS device (unsigned)..."
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+    artifacts:
+      - build/Build/Products/Release-iphoneos/*.app
+
+  ios-release-testflight:
+    name: "iOS Signed Release & TestFlight"
+    max_build_duration: 60
+    instance_type: mac_mini_m1
+    environment:
+      xcode: latest
+      groups:
+        # Cấu hình trên Codemagic UI: app_store_credentials
+        # Gồm: APP_STORE_CONNECT_KEY_IDENTIFIER, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_PRIVATE_KEY, CERTIFICATE_PRIVATE_KEY
+        - app_store_credentials
+      vars:
+        XCODE_PROJECT: "testing-hand.xcodeproj"
+        XCODE_SCHEME: "testing-hand"
+        BUNDLE_ID: "com.learning.testing-hand"
+    scripts:
+      - name: "Set up code signing settings on Codemagic"
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: "Build & Package IPA for App Store / TestFlight"
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --archive-flags="-destination 'generic/platform=iOS'"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        expire_in_days: 90
