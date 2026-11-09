@@ -65,4 +65,3 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
-        expire_in_days: 90
